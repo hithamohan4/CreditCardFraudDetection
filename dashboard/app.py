@@ -634,77 +634,84 @@ else:
         # -----------------------------------------
         # TRANSACTION SUMMARY
         # -----------------------------------------
+# ---------------------------------------------------
+# TRANSACTION SUMMARY
+# ---------------------------------------------------
 
-        st.markdown("---")
+st.markdown("---")
 
-        st.subheader("🧾 Transaction Summary")
+st.subheader("🧾 Transaction Summary")
 
-        summary_df = pd.DataFrame({
+summary_df = pd.DataFrame({
 
-            "Field": [
-                "Transaction ID",
-                "User ID",
-                "Transaction Amount",
-                "Merchant Category",
-                "Card Type",
-                "Credit Limit",
-                "User Age",
-                "User Region",
-                "City",
-                "State",
-                "Zipcode",
-                "Transaction Time"
-            ],
+    "Field": [
+        "Transaction ID",
+        "User ID",
+        "Transaction Amount",
+        "Merchant Category",
+        "Card Type",
+        "Credit Limit",
+        "User Age",
+        "User Region",
+        "City",
+        "State",
+        "Zipcode",
+        "Transaction Time"
+    ],
 
-            "Value": [
-                transaction_id,
-                user_id,
-                amount,
-                merchant_category,
-                card_type,
-                credit_limit,
-                user_age,
-                user_region,
-                city,
-                state,
-                zipcode,
-                transaction_time
-            ]
+    "Value": [
+        transaction_id,
+        user_id,
+        amount,
+        merchant_category,
+        card_type,
+        credit_limit,
+        user_age,
+        user_region,
+        city,
+        state,
+        zipcode,
+        transaction_time
+    ]
 
-        })
+})
 
-        st.dataframe(summary_df, use_container_width=True)
-
+st.dataframe(summary_df, use_container_width=True)
         # -----------------------------------------
         # FRAUD RISK GAUGE
         # -----------------------------------------
+# ---------------------------------------------------
+# FRAUD RISK GAUGE
+# ---------------------------------------------------
 
-        gauge = go.Figure(go.Indicator(
+gauge = go.Figure(go.Indicator(
 
-            mode = "gauge+number",
+    mode="gauge+number",
 
-            value = fraud_score,
+    value=probability,
 
-            title = {'text': "Fraud Risk Score"},
+    title={"text": "Fraud Risk Score"},
 
-            gauge = {
+    gauge={
 
-                'axis': {'range': [0, 100]},
+        "axis": {"range": [0, 100]},
 
-                'bar': {'color': "red"},
+        "bar": {"color": "red"},
 
-                'steps': [
+        "steps": [
 
-                    {'range': [0, 35], 'color': "lightgreen"},
-                    {'range': [35, 60], 'color': "yellow"},
-                    {'range': [60, 100], 'color': "red"}
+            {"range": [0, 35], "color": "lightgreen"},
 
-                ]
+            {"range": [35, 60], "color": "yellow"},
 
-            }
+            {"range": [60, 100], "color": "red"}
 
-        ))
+        ]
 
-        gauge.update_layout(height=350)
+    }
 
-        st.plotly_chart(gauge, use_container_width=True)
+))
+
+gauge.update_layout(height=350)
+
+st.plotly_chart(gauge, use_container_width=True)
