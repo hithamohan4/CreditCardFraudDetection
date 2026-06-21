@@ -4,6 +4,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 import os
+import pickle
+
 
 # ---------------------------------------------------
 # PAGE CONFIG
@@ -15,6 +17,53 @@ st.set_page_config(
     layout="wide"
 )
 
+st.markdown("""
+<style>
+
+.stApp{
+    background-color:#0E1117;
+    color:white;
+}
+
+h1,h2,h3,h4,h5,h6{
+    color:white;
+}
+
+[data-testid="stSidebar"]{
+    background-color:#161B22;
+}
+
+[data-testid="metric-container"]{
+    background-color:#1E1E1E;
+    padding:20px;
+    border-radius:15px;
+    border:1px solid #333;
+}
+
+div.stButton > button{
+    background-color:#FF4B4B;
+    color:white;
+    border-radius:10px;
+    height:3em;
+    width:100%;
+    font-size:18px;
+}
+
+div.stButton > button:hover{
+    background-color:#FF6666;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+with open("models/fraud_model.pkl", "rb") as f:
+    model = pickle.load(f)
+
+with open("models/scaler.pkl", "rb") as f:
+    scaler = pickle.load(f)
+
+with open("models/encoders.pkl", "rb") as f:
+    encoders = pickle.load(f)
 # ---------------------------------------------------
 # LOAD DATA  ✅ FIXED: Added fallback sample data so app
 # works even if transactions.csv is missing
@@ -539,68 +588,50 @@ elif section == "Fraud Prediction":
 
     if submit:
 
-        fraud_score = 0
+       # Convert transaction time to hour
+hour = pd.to_datetime(transaction_time).hour
 
-        # Rule 1 — High transaction amount
-        if amount > 4000:
-            fraud_score += 35
-        elif amount > 2000:
-            fraud_score += 15
+# Day of week (0 = Monday)
+day_of_week = pd.to_datetime(transaction_time).dayofweek
 
-        # Rule 2 — Amount close to credit limit
-        if amount > credit_limit * 0.8:
-            fraud_score += 25
+# Encode categorical values
+merchant_category_encoded = encoders["merchant_category"].transform([merchant_category])[0]
+card_type_encoded = encoders["card_type"].transform([card_type])[0]
+user_region_encoded = encoders["user_region"].transform([user_region])[0]
 
-        # Rule 3 — Young user + high amount
-        if user_age < 21 and amount > 2000:
-            fraud_score += 10
+# Prepare feature vector
+features = [[
+    amount,
+    merchant_category_encoded,
+    card_type_encoded,
+    user_region_encoded,
+    hour,
+    day_of_week
+]]
 
-        # Rule 4 — Risky merchant category
-        risky_categories = ["Electronics", "Entertainment", "Travel"]
-        if merchant_category in risky_categories:
-            fraud_score += 15
+# Scale input
+features_scaled = scaler.transform(features)
 
-        # Rule 5 — Late night transaction
-        try:
-            hour = int(transaction_time.split(" ")[1].split(":")[0])
-            if hour >= 23 or hour <= 4:
-                fraud_score += 15
-        except Exception:
-            pass
+# Predict
+prediction = model.predict(features_scaled)[0]
 
-        # Rule 6 — Risky region
-        if user_region in ["West", "Central"]:
-            fraud_score += 5
+# Fraud probability
+probability = model.predict_proba(features_scaled)[0][1] * 100
 
-        probability  = min(fraud_score, 99)
-        risk_level   = "High 🔴" if fraud_score >= 60 else ("Medium 🟡" if fraud_score >= 35 else "Low 🟢")
+# Display result
+st.subheader("📊 Prediction Result")
 
-        # Result metrics
-        st.subheader("📊 Prediction Result")
-        r1, r2, r3 = st.columns(3)
-        r1.metric("Fraud Score", f"{fraud_score}/100")
-        r2.metric("Fraud Probability", f"{probability}%")
-        r3.metric("Risk Level", risk_level)
+col1, col2 = st.columns(2)
 
-        if fraud_score >= 60:
+col1.metric("Fraud Probability", f"{probability:.2f}%")
 
-            st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
+if prediction == 1:
+    col2.metric("Result", "Fraud")
+    st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
 
-            st.warning("""
-            Suspicious activity detected:
-            • High transaction amount
-            • Risky merchant category
-            • Unusual transaction timing
-            • High fraud probability
-            """)
-
-        elif fraud_score >= 35:
-
-            st.warning("⚠️ Medium Risk Transaction Detected")
-
-        else:
-
-            st.success("✅ Legitimate Transaction")
+else:
+    col2.metric("Result", "Legitimate")
+    st.success("✅ Legitimate Transaction")
 
         # -----------------------------------------
         # TRANSACTION SUMMARY
