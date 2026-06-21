@@ -4,7 +4,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 import os
-import pickle
+import joblib
 
 
 # ---------------------------------------------------
@@ -56,14 +56,9 @@ div.stButton > button:hover{
 </style>
 """, unsafe_allow_html=True)
 
-with open("models/fraud_model.pkl", "rb") as f:
-    model = pickle.load(f)
-
-with open("models/scaler.pkl", "rb") as f:
-    scaler = pickle.load(f)
-
-with open("models/encoders.pkl", "rb") as f:
-    encoders = pickle.load(f)
+model = joblib.load("models/fraud_model.pkl")
+scaler = joblib.load("models/scaler.pkl")
+encoders = joblib.load("models/encoders.pkl")
 # ---------------------------------------------------
 # LOAD DATA  ✅ FIXED: Added fallback sample data so app
 # works even if transactions.csv is missing
