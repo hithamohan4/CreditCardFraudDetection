@@ -585,35 +585,33 @@ elif section == "Fraud Prediction":
     # PREDICTION LOGIC  ✅ FIXED: moved outside form so
     # results render properly after submission
     # ---------------------------------------------------
+if submit:
+    # Convert transaction time to hour
+    hour = pd.to_datetime(transaction_time).hour
 
-    if submit:
+    # Day of week
+    day_of_week = pd.to_datetime(transaction_time).dayofweek
 
-       # Convert transaction time to hour
-hour = pd.to_datetime(transaction_time).hour
+    # Encode categorical values
+    merchant_category_encoded = encoders["merchant_category"].transform([merchant_category])[0]
+    card_type_encoded = encoders["card_type"].transform([card_type])[0]
+    user_region_encoded = encoders["user_region"].transform([user_region])[0]
 
-# Day of week (0 = Monday)
-day_of_week = pd.to_datetime(transaction_time).dayofweek
+    # Prepare feature vector
+    features = [[
+        amount,
+        merchant_category_encoded,
+        card_type_encoded,
+        user_region_encoded,
+        hour,
+        day_of_week
+    ]]
 
-# Encode categorical values
-merchant_category_encoded = encoders["merchant_category"].transform([merchant_category])[0]
-card_type_encoded = encoders["card_type"].transform([card_type])[0]
-user_region_encoded = encoders["user_region"].transform([user_region])[0]
+    # Scale input
+    features_scaled = scaler.transform(features)
 
-# Prepare feature vector
-features = [[
-    amount,
-    merchant_category_encoded,
-    card_type_encoded,
-    user_region_encoded,
-    hour,
-    day_of_week
-]]
-
-# Scale input
-features_scaled = scaler.transform(features)
-
-# Predict
-prediction = model.predict(features_scaled)[0]
+    # Predict
+    prediction = model.predict(features_scaled)[0]
 
 # Fraud probability
 probability = model.predict_proba(features_scaled)[0][1] * 100
