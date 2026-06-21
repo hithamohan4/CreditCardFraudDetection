@@ -605,19 +605,11 @@ if submit:
     # Scale input
     features_scaled = scaler.transform(features)
 
-try:
-
+    # Predict
     prediction = model.predict(features_scaled)[0]
 
-    if hasattr(model, "predict_proba"):
-        probability = model.predict_proba(features_scaled)[0][1] * 100
-    else:
-        probability = 100 if prediction == 1 else 0
-
-except Exception as e:
-    st.error(f"Prediction error: {e}")
-    st.stop()
-
+# Fraud probability
+probability = model.predict_proba(features_scaled)[0][1] * 100
 
 # Display result
 st.subheader("📊 Prediction Result")
