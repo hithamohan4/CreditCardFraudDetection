@@ -4,8 +4,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 import os
-import joblib
-
 
 # ---------------------------------------------------
 # PAGE CONFIG
@@ -17,48 +15,6 @@ st.set_page_config(
     layout="wide"
 )
 
-st.markdown("""
-<style>
-
-.stApp{
-    background-color:#0E1117;
-    color:white;
-}
-
-h1,h2,h3,h4,h5,h6{
-    color:white;
-}
-
-[data-testid="stSidebar"]{
-    background-color:#161B22;
-}
-
-[data-testid="metric-container"]{
-    background-color:#1E1E1E;
-    padding:20px;
-    border-radius:15px;
-    border:1px solid #333;
-}
-
-div.stButton > button{
-    background-color:#FF4B4B;
-    color:white;
-    border-radius:10px;
-    height:3em;
-    width:100%;
-    font-size:18px;
-}
-
-div.stButton > button:hover{
-    background-color:#FF6666;
-}
-
-</style>
-""", unsafe_allow_html=True)
-
-model = joblib.load("models/fraud_model.pkl")
-scaler = joblib.load("models/scaler.pkl")
-encoders = joblib.load("models/encoders.pkl")
 # ---------------------------------------------------
 # LOAD DATA  ✅ FIXED: Added fallback sample data so app
 # works even if transactions.csv is missing
@@ -121,11 +77,9 @@ f1        = 93.0          # ✅ FIXED: renamed from f1_score to avoid shadowing 
 # SIDEBAR
 # ---------------------------------------------------
 
-st.sidebar.title("📌 Navigation")
-
 section = st.sidebar.radio(
     "Go To",
-    ["Dashboard","Fraud Prediction"]
+    ["Dashboard", "Fraud Prediction"]
 )
 
 # ---------------------------------------------------
@@ -460,82 +414,6 @@ if section == "Dashboard":
 # VISUALIZATIONS
 # ===================================================
 
-# ===================================================
-# ANALYTICS
-# ===================================================
-
-elif section == "Dashboard":
-
-    st.header("📊 Dashboard")
-
-    # Fraud by Region
-    if 'user_region' in df.columns:
-
-        st.subheader("Fraud by Region")
-
-        region_fraud = (
-            df.groupby('user_region')['is_fraud']
-            .sum()
-            .reset_index()
-        )
-
-        region_fraud.columns = ['Region', 'Fraud Count']
-
-        fig11 = px.bar(
-            region_fraud,
-            x='Region',
-            y='Fraud Count',
-            title="Fraud Count by Region",
-            color='Fraud Count',
-            color_continuous_scale='Reds'
-        )
-
-        st.plotly_chart(fig11, use_container_width=True)
-
-
-    # Fraud by Card Type
-    if 'card_type' in df.columns:
-
-        st.subheader("Fraud by Card Type")
-
-        card_fraud = (
-            df.groupby('card_type')['is_fraud']
-            .sum()
-            .reset_index()
-        )
-
-        fig12 = px.pie(
-            card_fraud,
-            names='card_type',
-            values='is_fraud',
-            title="Fraud Distribution by Card Type"
-        )
-
-        st.plotly_chart(fig12, use_container_width=True)
-
-
-    # Heatmap
-    if ('merchant_category' in df.columns and
-            'user_region' in df.columns):
-
-        st.subheader("Heatmap — Avg Fraud Amount by Category & Region")
-
-        heat_df = (
-            df[df['is_fraud'] == 1]
-            .groupby(['merchant_category', 'user_region'])['amount']
-            .mean()
-            .unstack(fill_value=0)
-        )
-
-        fig13 = px.imshow(
-            heat_df,
-            title="Avg Fraud Amount: Category vs Region",
-            color_continuous_scale="Reds",
-            text_auto=".0f"
-        )
-
-        st.plotly_chart(fig13, use_container_width=True)
-
 
 # ===================================================
 # FRAUD PREDICTION
@@ -580,133 +458,146 @@ elif section == "Fraud Prediction":
     # PREDICTION LOGIC  ✅ FIXED: moved outside form so
     # results render properly after submission
     # ---------------------------------------------------
-if submit:
-    # Convert transaction time to hour
-    hour = pd.to_datetime(transaction_time).hour
 
-    # Day of week
-    day_of_week = pd.to_datetime(transaction_time).dayofweek
+    if submit:
 
-    # Encode categorical values
-    merchant_category_encoded = encoders["merchant_category"].transform([merchant_category])[0]
-    card_type_encoded = encoders["card_type"].transform([card_type])[0]
-    user_region_encoded = encoders["user_region"].transform([user_region])[0]
+        fraud_score = 0
 
-    # Prepare feature vector
-    features = [[
-        amount,
-        merchant_category_encoded,
-        card_type_encoded,
-        user_region_encoded,
-        hour,
-        day_of_week
-    ]]
+        # Rule 1 — High transaction amount
+        if amount > 4000:
+            fraud_score += 35
+        elif amount > 2000:
+            fraud_score += 15
 
-    # Scale input
-    features_scaled = scaler.transform(features)
+        # Rule 2 — Amount close to credit limit
+        if amount > credit_limit * 0.8:
+            fraud_score += 25
 
-    # Predict
-    prediction = model.predict(features_scaled)[0]
+        # Rule 3 — Young user + high amount
+        if user_age < 21 and amount > 2000:
+            fraud_score += 10
 
-# Fraud probability
-probability = model.predict_proba(features_scaled)[0][1] * 100
+        # Rule 4 — Risky merchant category
+        risky_categories = ["Electronics", "Entertainment", "Travel"]
+        if merchant_category in risky_categories:
+            fraud_score += 15
 
-# Display result
-st.subheader("📊 Prediction Result")
+        # Rule 5 — Late night transaction
+        try:
+            hour = int(transaction_time.split(" ")[1].split(":")[0])
+            if hour >= 23 or hour <= 4:
+                fraud_score += 15
+        except Exception:
+            pass
 
-col1, col2 = st.columns(2)
+        # Rule 6 — Risky region
+        if user_region in ["West", "Central"]:
+            fraud_score += 5
 
-col1.metric("Fraud Probability", f"{probability:.2f}%")
+        probability  = min(fraud_score, 99)
+        risk_level   = "High 🔴" if fraud_score >= 60 else ("Medium 🟡" if fraud_score >= 35 else "Low 🟢")
 
-if prediction == 1:
-    col2.metric("Result", "Fraud")
-    st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
+        # Result metrics
+        st.subheader("📊 Prediction Result")
+        r1, r2, r3 = st.columns(3)
+        r1.metric("Fraud Score", f"{fraud_score}/100")
+        r2.metric("Fraud Probability", f"{probability}%")
+        r3.metric("Risk Level", risk_level)
 
-else:
-    col2.metric("Result", "Legitimate")
-    st.success("✅ Legitimate Transaction")
+        if fraud_score >= 60:
+
+            st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
+
+            st.warning("""
+            Suspicious activity detected:
+            • High transaction amount
+            • Risky merchant category
+            • Unusual transaction timing
+            • High fraud probability
+            """)
+
+        elif fraud_score >= 35:
+
+            st.warning("⚠️ Medium Risk Transaction Detected")
+
+        else:
+
+            st.success("✅ Legitimate Transaction")
 
         # -----------------------------------------
         # TRANSACTION SUMMARY
         # -----------------------------------------
-# ---------------------------------------------------
-# TRANSACTION SUMMARY
-# ---------------------------------------------------
 
-st.markdown("---")
+        st.markdown("---")
 
-st.subheader("🧾 Transaction Summary")
+        st.subheader("🧾 Transaction Summary")
 
-summary_df = pd.DataFrame({
+        summary_df = pd.DataFrame({
 
-    "Field": [
-        "Transaction ID",
-        "User ID",
-        "Transaction Amount",
-        "Merchant Category",
-        "Card Type",
-        "Credit Limit",
-        "User Age",
-        "User Region",
-        "City",
-        "State",
-        "Zipcode",
-        "Transaction Time"
-    ],
+            "Field": [
+                "Transaction ID",
+                "User ID",
+                "Transaction Amount",
+                "Merchant Category",
+                "Card Type",
+                "Credit Limit",
+                "User Age",
+                "User Region",
+                "City",
+                "State",
+                "Zipcode",
+                "Transaction Time"
+            ],
 
-    "Value": [
-        transaction_id,
-        user_id,
-        amount,
-        merchant_category,
-        card_type,
-        credit_limit,
-        user_age,
-        user_region,
-        city,
-        state,
-        zipcode,
-        transaction_time
-    ]
+            "Value": [
+                transaction_id,
+                user_id,
+                amount,
+                merchant_category,
+                card_type,
+                credit_limit,
+                user_age,
+                user_region,
+                city,
+                state,
+                zipcode,
+                transaction_time
+            ]
 
-})
+        })
 
-st.dataframe(summary_df, use_container_width=True)
+        st.dataframe(summary_df, use_container_width=True)
+
         # -----------------------------------------
         # FRAUD RISK GAUGE
         # -----------------------------------------
-# ---------------------------------------------------
-# FRAUD RISK GAUGE
-# ---------------------------------------------------
 
-gauge = go.Figure(go.Indicator(
+        gauge = go.Figure(go.Indicator(
 
-    mode="gauge+number",
+            mode = "gauge+number",
 
-    value=probability,
+            value = fraud_score,
 
-    title={"text": "Fraud Risk Score"},
+            title = {'text': "Fraud Risk Score"},
 
-    gauge={
+            gauge = {
 
-        "axis": {"range": [0, 100]},
+                'axis': {'range': [0, 100]},
 
-        "bar": {"color": "red"},
+                'bar': {'color': "red"},
 
-        "steps": [
+                'steps': [
 
-            {"range": [0, 35], "color": "lightgreen"},
+                    {'range': [0, 35], 'color': "lightgreen"},
+                    {'range': [35, 60], 'color': "yellow"},
+                    {'range': [60, 100], 'color': "red"}
 
-            {"range": [35, 60], "color": "yellow"},
+                ]
 
-            {"range": [60, 100], "color": "red"}
+            }
 
-        ]
+        ))
 
-    }
+        gauge.update_layout(height=350)
 
-))
-
-gauge.update_layout(height=350)
-
-st.plotly_chart(gauge, use_container_width=True)
+        st.plotly_chart(gauge, use_container_width=True)
