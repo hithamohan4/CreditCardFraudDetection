@@ -1,19 +1,26 @@
+from pyexpat import model
+
 import streamlit as st          # ✅ FIXED: was "Import" (capital I) — Python is case-sensitive
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 import os
+import joblib
 
 # ---------------------------------------------------
 # PAGE CONFIG
 # ---------------------------------------------------
 
 st.set_page_config(
-    page_title="Credit Card Fraud Detection Dashboard",
+    page_title="Credit Card Fraud Detection",
     page_icon="💳",
     layout="wide"
 )
+
+model = joblib.load("models/fraud_model.pkl")
+scaler = joblib.load("models/scaler.pkl")
+encoders = joblib.load("models/encoders.pkl")
 
 # ---------------------------------------------------
 # LOAD DATA  ✅ FIXED: Added fallback sample data so app
@@ -24,6 +31,7 @@ st.set_page_config(
 def load_data():
     if os.path.exists("data/transactions.csv"):
         return pd.read_csv("data/transactions.csv")
+        
     else:
         # Generate realistic sample data so dashboard always works
         np.random.seed(42)
@@ -412,7 +420,7 @@ if section == "Dashboard":
 
 # ===================================================
 # VISUALIZATIONS
-# ===================================================
+# ===================================================g
 
 
 # ===================================================
@@ -459,70 +467,55 @@ elif section == "Fraud Prediction":
     # results render properly after submission
     # ---------------------------------------------------
 
-    if submit:
+        if submit:
 
-        fraud_score = 0
+            # Encode categorical values
+            merchant_category_encoded = encoders['merchant_category'].transform([merchant_category])[0]
+            card_type_encoded = encoders['card_type'].transform([card_type])[0]
+            user_region_encoded = encoders['user_region'].transform([user_region])[0]
 
-        # Rule 1 — High transaction amount
-        if amount > 4000:
-            fraud_score += 35
-        elif amount > 2000:
-            fraud_score += 15
+# Extract hour and day
+            from datetime import datetime
 
-        # Rule 2 — Amount close to credit limit
-        if amount > credit_limit * 0.8:
-            fraud_score += 25
+            dt = datetime.strptime(transaction_time, "%Y-%m-%d %H:%M:%S")
 
-        # Rule 3 — Young user + high amount
-        if user_age < 21 and amount > 2000:
-            fraud_score += 10
+            hour = dt.hour
+            day_of_week = dt.weekday()
 
-        # Rule 4 — Risky merchant category
-        risky_categories = ["Electronics", "Entertainment", "Travel"]
-        if merchant_category in risky_categories:
-            fraud_score += 15
+# Create feature array
+            features = [[
+                amount,
+                merchant_category_encoded,
+                card_type_encoded,
+                credit_limit,
+                user_age,
+                user_region_encoded,
+                hour,
+                day_of_week
+    ]]
 
-        # Rule 5 — Late night transaction
-        try:
-            hour = int(transaction_time.split(" ")[1].split(":")[0])
-            if hour >= 23 or hour <= 4:
-                fraud_score += 15
-        except Exception:
-            pass
+# Scale features
+            features_scaled = scaler.transform(features)
 
-        # Rule 6 — Risky region
-        if user_region in ["West", "Central"]:
-            fraud_score += 5
+# Predict
+            prediction = model.predict(features_scaled)[0]
 
-        probability  = min(fraud_score, 99)
-        risk_level   = "High 🔴" if fraud_score >= 60 else ("Medium 🟡" if fraud_score >= 35 else "Low 🟢")
+# Probability
+            probability = model.predict_proba(features_scaled)[0][1] * 100
 
-        # Result metrics
-        st.subheader("📊 Prediction Result")
-        r1, r2, r3 = st.columns(3)
-        r1.metric("Fraud Score", f"{fraud_score}/100")
-        r2.metric("Fraud Probability", f"{probability}%")
-        r3.metric("Risk Level", risk_level)
+# Show result
+            st.subheader("📊 Prediction Result")
 
-        if fraud_score >= 60:
+            r1, r2 = st.columns(2)
 
-            st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
+            r1.metric("Fraud Probability", f"{probability:.2f}%")
 
-            st.warning("""
-            Suspicious activity detected:
-            • High transaction amount
-            • Risky merchant category
-            • Unusual transaction timing
-            • High fraud probability
-            """)
-
-        elif fraud_score >= 35:
-
-            st.warning("⚠️ Medium Risk Transaction Detected")
-
-        else:
-
-            st.success("✅ Legitimate Transaction")
+            if prediction == 1:
+                r2.metric("Result", "Fraud")
+                st.error("🚨 FRAUDULENT TRANSACTION DETECTED")
+            else:
+                r2.metric("Result", "Legitimate")
+                st.success("✅ Legitimate Transaction")
 
         # -----------------------------------------
         # TRANSACTION SUMMARY
@@ -572,32 +565,47 @@ elif section == "Fraud Prediction":
         # FRAUD RISK GAUGE
         # -----------------------------------------
 
-        gauge = go.Figure(go.Indicator(
+        # -----------------------------------------
+# FRAUD PROBABILITY GAUGE
+# -----------------------------------------
 
-            mode = "gauge+number",
+st.markdown("---")
+st.subheader("📈 Fraud Probability Gauge")
 
-            value = fraud_score,
+gauge = go.Figure(go.Indicator(
 
-            title = {'text': "Fraud Risk Score"},
+    mode="gauge+number",
 
-            gauge = {
+    value=float(probability),
 
-                'axis': {'range': [0, 100]},
+    title={'text': "Fraud Probability (%)"},
 
-                'bar': {'color': "red"},
+    number={'suffix': "%"},
 
-                'steps': [
+    gauge={
 
-                    {'range': [0, 35], 'color': "lightgreen"},
-                    {'range': [35, 60], 'color': "yellow"},
-                    {'range': [60, 100], 'color': "red"}
+        'axis': {'range': [0, 100]},
 
-                ]
+        'bar': {'color': "red"},
 
-            }
+        'steps': [
 
-        ))
+            {'range': [0, 35], 'color': "lightgreen"},
+            {'range': [35, 60], 'color': "yellow"},
+            {'range': [60, 100], 'color': "red"}
 
-        gauge.update_layout(height=350)
+        ],
 
-        st.plotly_chart(gauge, use_container_width=True)
+        'threshold': {
+            'line': {'color': "black", 'width': 4},
+            'thickness': 0.75,
+            'value': float(probability)
+        }
+
+    }
+
+))
+
+gauge.update_layout(height=350)
+
+st.plotly_chart(gauge, use_container_width=True)
